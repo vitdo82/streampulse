@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="assets/icon.png" alt="StreamPulse icon" width="128">
+</p>
+
 # StreamPulse — The k9s for Apache Kafka
 
 [![Go Version](https://img.shields.io/badge/Go-1.25+-00ADD8?logo=go)](https://go.dev)

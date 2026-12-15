@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 640" width="1280" height="640">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0C2733"/>
+      <stop offset="1" stop-color="#06141C"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="30%" cy="50%" r="60%">
+      <stop offset="0" stop-color="#06B6D4" stop-opacity="0.28"/>
+      <stop offset="1" stop-color="#06B6D4" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="glow2" cx="80%" cy="20%" r="50%">
+      <stop offset="0" stop-color="#7C3AED" stop-opacity="0.12"/>
+      <stop offset="1" stop-color="#7C3AED" stop-opacity="0"/>
+    </radialGradient>
+
+    <linearGradient id="tilebg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#103442"/>
+      <stop offset="1" stop-color="#08202B"/>
+    </linearGradient>
+    <radialGradient id="tileglow" cx="50%" cy="50%" r="50%">
+      <stop offset="0" stop-color="#06B6D4" stop-opacity="0.32"/>
+      <stop offset="1" stop-color="#06B6D4" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="pulse" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#0891B2"/>
+      <stop offset="0.6" stop-color="#A5F3FC"/>
+      <stop offset="1" stop-color="#22D3EE"/>
+    </linearGradient>
+    <filter id="blur" x="-30%" y="-60%" width="160%" height="220%">
+      <feGaussianBlur stdDeviation="6"/>
+    </filter>
+  </defs>
+
+  <rect width="1280" height="640" fill="url(#bg)"/>
+  <rect width="1280" height="640" fill="url(#glow)"/>
+  <rect width="1280" height="640" fill="url(#glow2)"/>
+
+  <!-- StreamPulse icon -->
+  <g transform="translate(104, 96) scale(0.875)">
+    <rect x="16" y="16" width="480" height="480" rx="112" fill="url(#tilebg)"/>
+    <rect x="16" y="16" width="480" height="480" rx="112" fill="url(#tileglow)"/>
+    <rect x="16" y="16" width="480" height="480" rx="112" fill="none" stroke="#155E75" stroke-width="4"/>
+    <path d="M 108 156 L 196 256 L 108 356" fill="none" stroke="#22D3EE" stroke-width="56" stroke-linejoin="round" stroke-linecap="round"/>
+    <g fill="none" stroke="url(#pulse)" stroke-width="44" stroke-linejoin="round" stroke-linecap="round">
+      <path d="M 272 256 H 298 L 326 170 L 360 344 L 392 256 H 404" opacity="0.35" filter="url(#blur)"/>
+      <path d="M 272 256 H 298 L 326 170 L 360 344 L 392 256 H 404"/>
+    </g>
+  </g>
+
+  <!-- wordmark -->
+  <text x="592" y="300" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="112" font-weight="700" fill="#E6FAFF" letter-spacing="-2">StreamPulse</text>
+  <text x="596" y="372" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="42" font-weight="500" fill="#67E8F9">The k9s for Apache Kafka</text>
+  <text x="596" y="436" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="28" font-weight="400" fill="#7DD3FC" opacity="0.8">Single binary · Zero CGo · Terminal observability</text>
+</svg>
