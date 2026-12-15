@@ -30,11 +30,22 @@ func (b *brokerCollector) Collect(ctx context.Context, now time.Time) ([]storage
 	if err != nil {
 		return nil, fmt.Errorf("describe cluster: %w", err)
 	}
-	metrics := make([]storage.Metric, 0, len(info.Brokers)*2+2)
+	metrics := make([]storage.Metric, 0, len(info.Brokers)*4+2)
 	for _, br := range info.Brokers {
+		controller := 0.0
+		if br.ID == info.ControllerID {
+			controller = 1
+		}
+		name := brokerName(br)
 		metrics = append(metrics,
-			storage.Metric{TS: now, ClusterID: b.clusterID, Metric: MetricBrokerLeaderPartitions, EntityType: "broker", EntityName: brokerName(br), Value: float64(br.LeaderPartitions)},
-			storage.Metric{TS: now, ClusterID: b.clusterID, Metric: MetricBrokerReplicaPartitions, EntityType: "broker", EntityName: brokerName(br), Value: float64(br.ReplicaPartitions)},
+			storage.Metric{TS: now, ClusterID: b.clusterID, Metric: MetricBrokerLeaderPartitions, EntityType: "broker", EntityName: name, Value: float64(br.LeaderPartitions)},
+			storage.Metric{TS: now, ClusterID: b.clusterID, Metric: MetricBrokerReplicaPartitions, EntityType: "broker", EntityName: name, Value: float64(br.ReplicaPartitions)},
+			storage.Metric{TS: now, ClusterID: b.clusterID, Metric: MetricBrokerController, EntityType: "broker", EntityName: name, Value: controller},
+			storage.Metric{TS: now, ClusterID: b.clusterID, Metric: MetricBrokerInfo, EntityType: "broker", EntityName: name, Tags: map[string]string{
+				"id":   strconv.Itoa(br.ID),
+				"host": br.Host,
+				"rack": br.Rack,
+			}, Value: 1},
 		)
 	}
 	leaders := make([]int, len(info.Brokers))
@@ -130,9 +141,22 @@ func (t *topicCollector) Collect(ctx context.Context, now time.Time) ([]storage.
 		}
 		metrics = append(metrics,
 			storage.Metric{TS: now, ClusterID: t.clusterID, Metric: MetricTopicPartitionCount, EntityType: "topic", EntityName: topic.Name, Value: float64(topic.Partitions)},
+			storage.Metric{TS: now, ClusterID: t.clusterID, Metric: MetricTopicReplicationFactor, EntityType: "topic", EntityName: topic.Name, Value: float64(topic.ReplicationFactor)},
+			storage.Metric{TS: now, ClusterID: t.clusterID, Metric: MetricTopicISRShrinkCount, EntityType: "topic", EntityName: topic.Name, Value: float64(topic.ISRShrinkCount)},
 			storage.Metric{TS: now, ClusterID: t.clusterID, Metric: MetricTopicMessages, EntityType: "topic", EntityName: topic.Name, Value: float64(messages)},
+			storage.Metric{TS: now, ClusterID: t.clusterID, Metric: MetricTopicSizeBytes, EntityType: "topic", EntityName: topic.Name, Value: float64(messages * avgMessageSize)},
 		)
 		snap[topic.Name] = topicSnapshot{messages: messages, bytes: messages * avgMessageSize, ts: now}
+	}
+
+	var cfgErr error
+	if cd, ok := t.client.(configDescriber); ok && len(topics) > 0 {
+		var configs []storage.Metric
+		configs, cfgErr = t.describeTopicConfigs(ctx, cd, topics, now)
+		metrics = append(metrics, configs...)
+		if cfgErr != nil {
+			cfgErr = fmt.Errorf("describe configs: %w", cfgErr)
+		}
 	}
 
 	for name, prev := range t.prev {
@@ -153,6 +177,50 @@ func (t *topicCollector) Collect(ctx context.Context, now time.Time) ([]storage.
 		)
 	}
 	t.prev = snap
+	return metrics, cfgErr
+}
+
+// configDescriber is implemented by the concrete Kafka client; keeping it
+// optional lets lighter test fakes omit DescribeConfigs.
+type configDescriber interface {
+	DescribeConfigs(ctx context.Context, resources []kafka.DescribeConfigResource) (map[string]map[string]string, error)
+}
+
+// describeTopicConfigs fetches the inventory configs of every topic and
+// stores them as tag values on one MetricTopicConfigs row per topic.
+func (t *topicCollector) describeTopicConfigs(ctx context.Context, cd configDescriber, topics []kafka.TopicInfo, now time.Time) ([]storage.Metric, error) {
+	resources := make([]kafka.DescribeConfigResource, len(topics))
+	for i, topic := range topics {
+		resources[i] = kafka.DescribeConfigResource{
+			Type: "topic",
+			Name: topic.Name,
+			ConfigNames: []string{
+				"retention.ms",
+				"retention.bytes",
+				"cleanup.policy",
+				"min.insync.replicas",
+			},
+		}
+	}
+	configs, err := cd.DescribeConfigs(ctx, resources)
+	if err != nil {
+		return nil, err
+	}
+	metrics := make([]storage.Metric, 0, len(topics))
+	for _, topic := range topics {
+		cfg := configs[topic.Name]
+		if len(cfg) == 0 {
+			continue
+		}
+		tags := make(map[string]string, len(cfg))
+		for k, v := range cfg {
+			tags[k] = v
+		}
+		metrics = append(metrics, storage.Metric{
+			TS: now, ClusterID: t.clusterID, Metric: MetricTopicConfigs,
+			EntityType: "topic", EntityName: topic.Name, Tags: tags, Value: 1,
+		})
+	}
 	return metrics, nil
 }
 

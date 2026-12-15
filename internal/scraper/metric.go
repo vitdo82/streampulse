@@ -9,6 +9,13 @@ const (
 	MetricBrokerLeaderPartitions = "kafka.broker.leader_partitions"
 	// MetricBrokerReplicaPartitions counts the partitions replicated by a broker.
 	MetricBrokerReplicaPartitions = "kafka.broker.replica_partitions"
+	// MetricBrokerController is 1 when the broker is the active controller.
+	MetricBrokerController = "kafka.broker.controller"
+	// MetricBrokerInfo carries broker identity tags (id, host, rack).
+	MetricBrokerInfo = "kafka.broker.info"
+	// MetricBrokerDiskFreeBytes is the broker's free disk space, when a source
+	// exposes it.
+	MetricBrokerDiskFreeBytes = "kafka.broker.disk_free_bytes"
 
 	// MetricClusterUnderReplicatedPartitions counts partitions whose ISR is
 	// smaller than the replica set.
@@ -19,6 +26,15 @@ const (
 
 	// MetricTopicPartitionCount is the number of partitions of a topic.
 	MetricTopicPartitionCount = "kafka.topic.partition_count"
+	// MetricTopicReplicationFactor is the topic's replication factor.
+	MetricTopicReplicationFactor = "kafka.topic.replication_factor"
+	// MetricTopicISRShrinkCount counts partitions whose ISR is smaller than
+	// the replica set.
+	MetricTopicISRShrinkCount = "kafka.topic.isr_shrink_count"
+	// MetricTopicSizeBytes is the estimated topic size in bytes.
+	MetricTopicSizeBytes = "kafka.topic.size_bytes"
+	// MetricTopicConfigs carries topic config values in Tags.
+	MetricTopicConfigs = "kafka.topic.configs"
 	// MetricTopicMessages is the cumulative high-watermark message count.
 	MetricTopicMessages = "kafka.topic.messages"
 	// MetricTopicMsgRate is the per-second message delta.

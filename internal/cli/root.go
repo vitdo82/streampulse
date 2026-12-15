@@ -59,6 +59,8 @@ Single binary. Zero dependencies. All views auto-refresh — no manual reload.
 	root.AddCommand(newDLQCommand())
 	root.AddCommand(newAnalyzeCommand())
 	root.AddCommand(newAlertsCommand())
+	root.AddCommand(newTopicsCommand())
+	root.AddCommand(newBrokersCommand())
 
 	return root
 }
