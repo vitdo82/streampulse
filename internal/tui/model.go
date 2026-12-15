@@ -24,6 +24,7 @@ import (
 	"github.com/charmbracelet/lipgloss"
 	"github.com/pulsedev/streampulse/internal/analytics"
 	"github.com/pulsedev/streampulse/internal/dlq"
+	"github.com/pulsedev/streampulse/internal/inventory"
 	"github.com/pulsedev/streampulse/internal/kafka"
 	"github.com/pulsedev/streampulse/internal/scraper"
 	"github.com/pulsedev/streampulse/internal/storage"
@@ -91,6 +92,8 @@ type DataUpdated struct {
 	ConsumerGroups []ConsumerGroupRow
 	Alerts         []AlertRow
 	DLQTopics      []DLQRow
+	TopicDetails   map[string]inventory.TopicDetail
+	BrokerDetails  map[string]inventory.BrokerDetail
 	Logs           []string
 	Failed         bool
 }
@@ -157,6 +160,14 @@ type Model struct {
 	alerts         []AlertRow
 	dlqTopics      []DLQRow
 	logs           []string
+
+	// Inventory detail (shared schema with `topics`/`brokers --json`)
+	topicDetails   map[string]inventory.TopicDetail
+	brokerDetails  map[string]inventory.BrokerDetail
+	detailKind     string // "" (closed), "topic", "broker"
+	detailKey      string
+	detailView     *viewport.Model
+	sampleInterval time.Duration
 
 	lastUpdated  time.Time
 	loading      bool
@@ -239,8 +250,9 @@ func NewModel(storePath string) (*Model, error) {
 	}
 
 	m := &Model{
-		store: store,
-		tabs:  []string{"▦ Overview", "▤ Topics", "▣ Consumers", "▲ Alerts", "▬ DLQ", "▨ Analytics"},
+		store:          store,
+		tabs:           []string{"▦ Overview", "▤ Topics", "▣ Consumers", "▲ Alerts", "▬ DLQ", "▨ Analytics"},
+		sampleInterval: 5 * time.Second,
 	}
 
 	return m, nil
@@ -249,17 +261,19 @@ func NewModel(storePath string) (*Model, error) {
 // NewModelWithStore creates a TUI model with an existing store (for testing).
 func NewModelWithStore(store storage.MetricsStore) *Model {
 	return &Model{
-		store: store,
-		tabs:  []string{"▦ Overview", "▤ Topics", "▣ Consumers", "▲ Alerts", "▬ DLQ", "▨ Analytics"},
+		store:          store,
+		tabs:           []string{"▦ Overview", "▤ Topics", "▣ Consumers", "▲ Alerts", "▬ DLQ", "▨ Analytics"},
+		sampleInterval: 5 * time.Second,
 	}
 }
 
 // NewModelWithKafka creates a TUI model that fetches data directly from Kafka.
 func NewModelWithKafka(client *kafka.Client) *Model {
 	return &Model{
-		kafkaClient: client,
-		brokerAddrs: client.Brokers(),
-		tabs:        []string{"▦ Overview", "▤ Topics", "▣ Consumers", "▲ Alerts", "▬ DLQ", "▨ Analytics"},
+		kafkaClient:    client,
+		brokerAddrs:    client.Brokers(),
+		tabs:           []string{"▦ Overview", "▤ Topics", "▣ Consumers", "▲ Alerts", "▬ DLQ", "▨ Analytics"},
+		sampleInterval: 5 * time.Second,
 	}
 }
 
@@ -333,16 +347,26 @@ func (m *Model) loadData() DataUpdated {
 	}
 
 	latest := make(map[string]map[string]float64) // metric → entity → value
+	latestTS := make(map[string]map[string]time.Time)
+	latestTags := make(map[string]map[string]map[string]string)
 	for _, r := range rows {
 		if latest[r.Metric] == nil {
 			latest[r.Metric] = make(map[string]float64)
+			latestTS[r.Metric] = make(map[string]time.Time)
+			latestTags[r.Metric] = make(map[string]map[string]string)
 		}
 		latest[r.Metric][r.EntityName] = r.Avg
+		latestTS[r.Metric][r.EntityName] = r.TimeStart
+		if len(r.Tags) > 0 {
+			latestTags[r.Metric][r.EntityName] = r.Tags
+		}
 	}
 
 	data.Brokers = brokerRowsFromStore(latest)
 	data.Topics = topicRowsFromStore(latest)
 	data.ConsumerGroups = groupRowsFromStore(latest)
+	data.TopicDetails = topicDetailsFromStore(latest, latestTS, latestTags)
+	data.BrokerDetails = brokerDetailsFromStore(latest, latestTS, latestTags)
 
 	state, err := m.store.QueryAlertState(ctx)
 	if err != nil {
@@ -667,6 +691,25 @@ func (m *Model) fetchFromKafka() DataUpdated {
 		})
 	}
 
+	now := time.Now().UTC()
+	if details, err := inventory.TopicDetails(ctx, m.kafkaClient, now); err == nil || len(details) > 0 {
+		if err != nil {
+			logf("topic configs: %v", err)
+		}
+		data.TopicDetails = make(map[string]inventory.TopicDetail, len(details))
+		for _, d := range details {
+			data.TopicDetails[d.Name] = d
+		}
+	}
+	if details, err := inventory.BrokerDetails(ctx, m.kafkaClient, now); err == nil {
+		data.BrokerDetails = make(map[string]inventory.BrokerDetail, len(details))
+		for _, d := range details {
+			data.BrokerDetails[inventory.BrokerKey(d.Host, d.Port)] = d
+		}
+	} else {
+		logf("broker details: %v", err)
+	}
+
 	for _, g := range groups {
 		data.ConsumerGroups = append(data.ConsumerGroups, ConsumerGroupRow{
 			Group:   g.Name,
@@ -762,6 +805,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.loading = false
 		m.applyData(msg)
 		m.buildTables()
+		m.refreshDetailView()
 
 	case dlqInspectMsg:
 		m.handleDLQInspectMsg(msg)
@@ -817,6 +861,10 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		if m.tailView != nil {
 			cmds = append(cmds, m.handleTailViewKey(msg))
+			break
+		}
+		if m.detailKind != "" {
+			cmds = append(cmds, m.handleDetailViewKey(msg))
 			break
 		}
 		if m.analyzeViewOpen {
@@ -881,6 +929,8 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				topic := m.topicsTable.SelectedRow()[0]
 				cmds = append(cmds, m.openTailView(topic))
 			}
+		case "d":
+			m.openSelectedDetail()
 		case "r":
 			if !m.loading {
 				m.loading = true
@@ -1059,6 +1109,8 @@ func (m *Model) applyData(d DataUpdated) {
 		m.consumerGroups = d.ConsumerGroups
 		m.alerts = d.Alerts
 		m.dlqTopics = d.DLQTopics
+		m.topicDetails = d.TopicDetails
+		m.brokerDetails = d.BrokerDetails
 		m.lastUpdated = time.Now()
 	}
 	m.logs = append(m.logs, d.Logs...)
@@ -1351,19 +1403,23 @@ func (m *Model) renderFailureBanner() string {
 
 func (m *Model) renderContent() string {
 	var body string
-	switch m.activeTab {
-	case 0:
-		body = m.renderOverview()
-	case 1:
-		body = m.renderTopicsView()
-	case 2:
-		body = m.renderConsumersView()
-	case 3:
-		body = m.renderAlertsView()
-	case 4:
-		body = m.renderDLQView()
-	case 5:
-		body = m.renderAnalyticsView()
+	if m.detailKind != "" {
+		body = m.renderDetailView()
+	} else {
+		switch m.activeTab {
+		case 0:
+			body = m.renderOverview()
+		case 1:
+			body = m.renderTopicsView()
+		case 2:
+			body = m.renderConsumersView()
+		case 3:
+			body = m.renderAlertsView()
+		case 4:
+			body = m.renderDLQView()
+		case 5:
+			body = m.renderAnalyticsView()
+		}
 	}
 
 	if banner := m.renderFailureBanner(); banner != "" {
@@ -1445,7 +1501,7 @@ func (m *Model) renderTopicsView() string {
 		lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("#A78BFA")).Padding(1, 0).Render("TOPICS"),
 		m.topicsTable.View(),
 		m.renderPagination(len(filteredTopics(m.topics, m.searchQuery)), len(m.topics)),
-		helpStyle.Render("  ENTER: tail topic"),
+		helpStyle.Render("  ENTER: tail topic  │  d: detail"),
 	)
 }
 
@@ -1759,6 +1815,8 @@ func (m *Model) renderHelp() string {
 				Render(fmt.Sprintf("/ search: %s — %d of %d (case-insensitive) │ esc: close",
 					m.searchQuery, len(filteredTopics(m.topics, m.searchQuery)), len(m.topics))),
 		)
+	case m.detailKind != "":
+		context = "j/k: scroll │ esc: back │ "
 	case m.dlqView != nil:
 		context = "r: replay │ esc: back │ "
 	case m.tailView != nil:
@@ -1807,6 +1865,14 @@ func (m *Model) renderHelpModal() string {
 		"",
 		" TOPICS",
 		"   /         search",
+		"   d         topic detail",
+		"",
+		" OVERVIEW",
+		"   d         broker detail",
+		"",
+		" DETAIL",
+		"   j/k       scroll",
+		"   esc       back",
 		"",
 		" ANALYTICS",
 		"   j/k       scroll",
@@ -1844,26 +1910,38 @@ func (m *Model) renderHelpModal() string {
 // Otherwise, the daemon's SQLite store is used.
 // The client is borrowed, not closed: callers own it (see cli.runTUI).
 func Run(client *kafka.Client) error {
-	if client != nil {
-		return runWithKafka(client)
-	}
-	return runWithStore("") // default store path
+	return RunWithInterval(client, 0)
 }
 
-func runWithKafka(client *kafka.Client) error {
+// RunWithInterval is Run with an explicit scrape interval used for the >3x
+// staleness check on inventory samples.
+func RunWithInterval(client *kafka.Client, interval time.Duration) error {
+	if client != nil {
+		return runWithKafka(client, interval)
+	}
+	return runWithStore("", interval) // default store path
+}
+
+func runWithKafka(client *kafka.Client, interval time.Duration) error {
 	m := NewModelWithKafka(client)
+	if interval > 0 {
+		m.sampleInterval = interval
+	}
 	p := tea.NewProgram(m, tea.WithAltScreen())
 	_, err := p.Run()
 	return err
 }
 
-func runWithStore(storePath string) error {
+func runWithStore(storePath string, interval time.Duration) error {
 	if storePath == "" {
 		storePath = "~/.streampulse/state.db"
 	}
 	m, err := NewModel(storePath)
 	if err != nil {
 		return fmt.Errorf("create model: %w", err)
+	}
+	if interval > 0 {
+		m.sampleInterval = interval
 	}
 	defer m.store.Close() // runWithStore owns the store; closes once on every exit path
 	p := tea.NewProgram(m, tea.WithAltScreen())

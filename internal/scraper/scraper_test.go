@@ -146,7 +146,7 @@ func TestBrokerCollector(t *testing.T) {
 
 	metrics, err := c.Collect(context.Background(), now)
 	require.NoError(t, err)
-	require.Len(t, metrics, 6)
+	require.Len(t, metrics, 10)
 
 	// One cluster-level metric: the under-replicated partition count.
 	under, ok := metricWithEntityType(metrics, MetricClusterUnderReplicatedPartitions, "cluster")
@@ -231,7 +231,7 @@ func TestBrokerCollectorOfflineBrokerName(t *testing.T) {
 
 	metrics, err := c.Collect(context.Background(), time.Now())
 	require.NoError(t, err)
-	require.Len(t, metrics, 4)
+	require.Len(t, metrics, 6)
 	assert.Equal(t, "3", metrics[0].EntityName)
 }
 

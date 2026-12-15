@@ -74,7 +74,11 @@ func runTUI(cfg *config.Config) error {
 		client = c
 		defer client.Close()
 	}
-	return tui.Run(client)
+	interval, err := cfg.ParseScrapeInterval()
+	if err != nil {
+		interval = 5 * time.Second
+	}
+	return tui.RunWithInterval(client, interval)
 }
 
 func newServeCommand() *cobra.Command {

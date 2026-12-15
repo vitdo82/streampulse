@@ -297,8 +297,10 @@ func (c *Client) groupsFromBroker(ctx context.Context, addr net.Addr) ([]GroupIn
 
 // TopicInfo holds metadata for a single Kafka topic.
 type TopicInfo struct {
-	Name       string
-	Partitions int
+	Name              string
+	Partitions        int
+	ReplicationFactor int
+	ISRShrinkCount    int
 }
 
 // ListTopics returns all non-internal topics in the cluster.
@@ -336,17 +338,28 @@ func (c *Client) dial(ctx context.Context) (*kafka.Conn, error) {
 
 // partitionsToTopics groups kafka-go partitions by topic, filtering internal topics.
 func partitionsToTopics(partitions []kafka.Partition) []TopicInfo {
-	topicPartitions := make(map[string]int)
+	topicPartitions := make(map[string]*TopicInfo)
 	for _, p := range partitions {
 		if isInternalTopic(p.Topic) || p.Error != nil {
 			continue
 		}
-		topicPartitions[p.Topic]++
+		info := topicPartitions[p.Topic]
+		if info == nil {
+			info = &TopicInfo{Name: p.Topic}
+			topicPartitions[p.Topic] = info
+		}
+		info.Partitions++
+		if len(p.Replicas) > info.ReplicationFactor {
+			info.ReplicationFactor = len(p.Replicas)
+		}
+		if len(p.Isr) < len(p.Replicas) {
+			info.ISRShrinkCount++
+		}
 	}
 
 	topics := make([]TopicInfo, 0, len(topicPartitions))
-	for name, count := range topicPartitions {
-		topics = append(topics, TopicInfo{Name: name, Partitions: count})
+	for _, info := range topicPartitions {
+		topics = append(topics, *info)
 	}
 
 	sort.Slice(topics, func(i, j int) bool {

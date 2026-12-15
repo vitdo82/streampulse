@@ -106,13 +106,6 @@ func Replay(ctx context.Context, opts ReplayOptions) (*ReplayResult, error) {
 		batchSize = DefaultReplayBatchSize
 	}
 
-	admin := &kafka.Client{Transport: &kafka.Transport{Dial: kafka.DefaultDialer.DialFunc}}
-
-	positions, err := replayPositions(ctx, opts.Brokers, opts.Topic, group, admin)
-	if err != nil {
-		return nil, fmt.Errorf("dlq: replay %q: %w", opts.Topic, err)
-	}
-
 	var filter replayFilter
 	if opts.Filter != "" {
 		key, value, err := ParseFilter(opts.Filter)
@@ -123,6 +116,13 @@ func Replay(ctx context.Context, opts ReplayOptions) (*ReplayResult, error) {
 	}
 	filter.olderThan = opts.OlderThan
 	filter.newerThan = opts.NewerThan
+
+	admin := &kafka.Client{Transport: &kafka.Transport{Dial: kafka.DefaultDialer.DialFunc}}
+
+	positions, err := replayPositions(ctx, opts.Brokers, opts.Topic, group, admin)
+	if err != nil {
+		return nil, fmt.Errorf("dlq: replay %q: %w", opts.Topic, err)
+	}
 
 	if !opts.DryRun {
 		exists, err := originalTopicExists(ctx, opts.Brokers, original)
