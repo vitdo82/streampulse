@@ -86,7 +86,7 @@ func redact(m map[string]any) {
 			}
 		case string:
 			switch k {
-			case "PasswordEnv", "Webhook":
+			case "PasswordEnv", "Webhook", "WebhookEnv":
 				if val != "" {
 					m[k] = "<set>"
 				}

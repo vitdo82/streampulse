@@ -80,10 +80,11 @@ type AlertRule struct {
 
 // AlertChannel defines a notification target.
 type AlertChannel struct {
-	Type    string `mapstructure:"type"`
-	Webhook string `mapstructure:"webhook"`
-	Channel string `mapstructure:"channel"`
-	To      string `mapstructure:"to"`
+	Type       string `mapstructure:"type"`
+	Webhook    string `mapstructure:"webhook"`
+	WebhookEnv string `mapstructure:"webhook_env"`
+	Channel    string `mapstructure:"channel"`
+	To         string `mapstructure:"to"`
 }
 
 // DefaultConfig returns sensible defaults.

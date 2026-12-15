@@ -48,30 +48,17 @@ func NewClient(brokers []string) *Client {
 // scheme (ssl://, sasl_ssl:// force TLS; plaintext:// is the default).
 func NewClientWithOptions(brokers []string, opts Options) (*Client, error) {
 	brokers, secure := normalizeBrokers(brokers)
-
-	tlsOpts := opts.TLS
 	if secure {
-		tlsOpts.Enabled = true
+		opts.TLS.Enabled = true
 	}
-	tlsCfg, err := buildTLSConfig(tlsOpts)
+	dialer, err := NewDialer(opts)
 	if err != nil {
 		return nil, err
-	}
-
-	mech, err := buildSASL(opts.SASL, os.Getenv)
-	if err != nil {
-		return nil, err
-	}
-
-	dialer := &kafka.Dialer{
-		Timeout:       5 * time.Second,
-		TLS:           tlsCfg,
-		SASLMechanism: mech,
 	}
 	transport := &kafka.Transport{
 		Dial: dialer.DialFunc,
-		TLS:  tlsCfg,
-		SASL: mech,
+		TLS:  dialer.TLS,
+		SASL: dialer.SASLMechanism,
 	}
 	return &Client{
 		brokers:     brokers,
@@ -79,6 +66,30 @@ func NewClientWithOptions(brokers []string, opts Options) (*Client, error) {
 		transport:   transport,
 		adminClient: &kafka.Client{Transport: transport},
 	}, nil
+}
+
+// NewDialer builds a kafka.Dialer from TLS and SASL options. Callers must
+// enable TLS themselves when the broker URL scheme requires it.
+func NewDialer(opts Options) (*kafka.Dialer, error) {
+	tlsCfg, err := buildTLSConfig(opts.TLS)
+	if err != nil {
+		return nil, err
+	}
+	mech, err := buildSASL(opts.SASL, os.Getenv)
+	if err != nil {
+		return nil, err
+	}
+	return &kafka.Dialer{
+		Timeout:       5 * time.Second,
+		TLS:           tlsCfg,
+		SASLMechanism: mech,
+	}, nil
+}
+
+// NormalizeBrokers strips URL schemes from broker addresses and reports
+// whether any broker scheme implies TLS.
+func NormalizeBrokers(brokers []string) ([]string, bool) {
+	return normalizeBrokers(brokers)
 }
 
 // normalizeBrokers strips an optional URL scheme from each broker address and
@@ -134,10 +145,10 @@ func (c *Client) Ping(ctx context.Context) error {
 
 // ClusterInfo returns basic cluster metadata.
 type ClusterInfo struct {
-	BrokerCount                 int
-	ControllerID                int
-	Brokers                     []BrokerInfo
-	UnderReplicatedPartitions   int
+	BrokerCount               int
+	ControllerID              int
+	Brokers                   []BrokerInfo
+	UnderReplicatedPartitions int
 }
 
 // BrokerInfo holds metadata for a single Kafka broker.

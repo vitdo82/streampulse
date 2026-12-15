@@ -126,16 +126,20 @@ func notifiersFromChannels(rules []config.AlertRule) []alerts.Notifier {
 	seen := make(map[string]bool)
 	for _, r := range rules {
 		for _, ch := range r.Notify {
-			key := ch.Type + "\x00" + ch.Webhook + "\x00" + ch.Channel + "\x00" + ch.To
+			target := ch.Webhook
+			if target == "" {
+				target = ch.WebhookEnv
+			}
+			key := ch.Type + "\x00" + target + "\x00" + ch.Channel + "\x00" + ch.To
 			if seen[key] {
 				continue
 			}
 			seen[key] = true
 			switch ch.Type {
 			case "slack":
-				out = append(out, notify.NewSlack(ch.Webhook))
+				out = append(out, notify.NewSlack(target))
 			case "pagerduty":
-				out = append(out, notify.NewPagerDuty(ch.Webhook, ""))
+				out = append(out, notify.NewPagerDuty(target, ""))
 			case "email":
 				out = append(out, notify.NewEmail(notify.SMTPConfig{To: splitRecipients(ch.To)}))
 			}

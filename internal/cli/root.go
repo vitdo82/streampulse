@@ -61,6 +61,7 @@ Single binary. Zero dependencies. All views auto-refresh — no manual reload.
 	root.AddCommand(newAlertsCommand())
 	root.AddCommand(newTopicsCommand())
 	root.AddCommand(newBrokersCommand())
+	root.AddCommand(newDoctorCommand())
 
 	return root
 }

@@ -18,36 +18,14 @@ import (
 // Load builds Config from defaults, optional YAML file, STREAMPULSE_* env
 // vars, and flag overrides (in that precedence order).
 func Load(flags *pflag.FlagSet) (*Config, error) {
-	v := viper.New()
-	v.SetEnvPrefix("STREAMPULSE")
-	v.SetEnvKeyReplacer(strings.NewReplacer(".", "_"))
-	v.AutomaticEnv()
-
-	cfg := DefaultConfig()
-	setViperDefaults(v, reflect.ValueOf(cfg), "")
-
-	if path := configPath(flags); path != "" {
-		v.SetConfigFile(path)
-		if err := v.ReadInConfig(); err != nil {
-			return nil, fmt.Errorf("read config %s: %w", path, err)
-		}
+	in := Inspect(flags)
+	if in.ParseErr != nil {
+		return nil, in.ParseErr
 	}
-
-	if err := v.Unmarshal(cfg); err != nil {
-		return nil, fmt.Errorf("unmarshal config: %w", err)
+	if in.ValidationErr != nil {
+		return nil, in.ValidationErr
 	}
-
-	if flags != nil {
-		if f := flags.Lookup("brokers"); f != nil {
-			if b, err := flags.GetStringSlice("brokers"); err == nil && len(b) > 0 {
-				cfg.Brokers = b
-			}
-		}
-	}
-	if _, err := Validate(cfg); err != nil {
-		return nil, err
-	}
-	return cfg, nil
+	return in.Config, nil
 }
 
 // loadFromFile loads Config from a specific YAML file on top of defaults.

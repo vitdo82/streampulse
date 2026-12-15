@@ -27,6 +27,12 @@ type TLSOptions struct {
 	InsecureSkipVerify bool
 }
 
+// BuildTLSConfig exposes buildTLSConfig for diagnostics that need to inspect
+// TLS files and handshakes without opening a Kafka client.
+func BuildTLSConfig(opts TLSOptions) (*tls.Config, error) {
+	return buildTLSConfig(opts)
+}
+
 // buildTLSConfig loads the *tls.Config described by opts, or nil when TLS is
 // not enabled. CAFile populates RootCAs; CertFile+KeyFile enable mTLS client
 // authentication. Error messages never include key material.
